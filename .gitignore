@@ -1,0 +1,14 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Dependencies / build (none currently, but future-proofed)
+node_modules/
+dist/
+
+# Secrets — never commit keys
+.env
+.env.*

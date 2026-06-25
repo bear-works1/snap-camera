@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- iOS / iPadOS home screen web app -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Snap">
+<!-- macOS Safari theme -->
+<meta name="theme-color" content="#0d0d0f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0d0d0f">
+<!-- Touch icons for Add to Home Screen -->
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230d0d0f'/%3E%3Ccircle cx='50' cy='50' r='28' fill='none' stroke='%2389cff0' stroke-width='5'/%3E%3Ccircle cx='50' cy='50' r='16' fill='%2389cff0'/%3E%3C/svg%3E">
+<title>Snap — Hands-Free Camera</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap');
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0; padding: 0;
+    /* Kill iOS grey flash on tap */
+    -webkit-tap-highlight-color: transparent;
+    /* Use native text rendering on Apple */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  :root {
+    --bg:           #0d0d0f;
+    --surface:      #16161a;
+    --border:       #2a2a30;
+    --accent:       #89cff0;
+    --accent-dim:   #5db0d8;
+    --text:         #f0f0f2;
+    --muted:        #6b6b78;
+    --rec:          #ff4444;
+    --radius:       16px;
+    /* Safe area insets for notch / Dynamic Island / home bar */
+    --sat: env(safe-area-inset-top,    0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left,   0px);
+    --sar: env(safe-area-inset-right,  0px);
+  }
+
+  html {
+    height: -webkit-fill-available; /* iOS Safari full-height fix */
+    height: 100%;
+    /* Disable iOS overscroll rubber-band on the html element */
+    overscroll-behavior: none;
+  }
+
+  body {
+    min-height: 100vh;
+    min-height: -webkit-fill-available;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    /* Apple system font stack fallback */
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    overflow-x: hidden;
+    /* Prevent double-tap-zoom on iOS without killing pinch zoom */
+    touch-action: manipulation;
+    /* Prevent iOS text size adjustment on rotate */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* Prevent pull-to-refresh on iOS PWA */
+    overscroll-behavior-y: none;
+  }
+
+  /* ── Shell ── */
+  .shell {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    max-width: 960px;
+    margin: 0 auto;
+    /* Honour side safe areas on iPhone landscape / iPad split view */
+    padding-left:  max(16px, var(--sal));
+    padding-right: max(16px, var(--sar));
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    /* Push down past Dynamic Island / notch */
+    padding-top:    max(18px, calc(var(--sat) + 12px));
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .logo { font-family: 'DM Mono', ui-monospace, monospace; font-size: 18px; letter-spacing: -0.02em; color: var(--accent); flex-shrink: 0; }
+  .logo span { color: var(--muted); }
+  .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+
+  /* Geo pill */
+  .geo-pill {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 11px; color: var(--muted);
+    font-family: 'DM Mono', ui-monospace, monospace;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    padding: 5px 10px; transition: border-color 0.3s;
+    max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .geo-pill.active { border-color: var(--accent); color: var(--accent); }
+  .geo-pill.error  { border-color: #ff6b6b; color: #ff6b6b; }
+  .geo-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+
+  .mic-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-family: 'DM Mono', ui-monospace, monospace; flex-shrink: 0; }
+  .mic-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transition: background 0.3s; }
+  .mic-dot.listening { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .mic-dot.triggered { background: var(--accent); animation: pulse 0.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(1.4)} }
+
+  /* ── Main ── */
+  main { display: flex; flex-direction: column; gap: 16px; padding: 16px 0; }
+
+  /* ── Mode switcher ── */
+  .mode-switcher { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 4px; gap: 4px; }
+  .mode-btn {
+    flex: 1; padding: 11px 8px; border: none; background: transparent; color: var(--muted);
+    border-radius: 9px;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    /* iOS: min tap target */
+    min-height: 44px;
+    /* Prevent iOS callout on long-press */
+    -webkit-user-select: none; user-select: none;
+  }
+  .mode-btn:hover { color: var(--text); }
+  .mode-btn.active { background: var(--accent); color: #0d0d0f; }
+
+  /* ── Viewfinder ── */
+  .viewfinder-wrap {
+    position: relative; background: #000; border-radius: var(--radius);
+    overflow: hidden; aspect-ratio: 16/9; border: 1px solid var(--border); width: 100%;
+  }
+  #video {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; display: block;
+    /* Scale up 10% to give stabilization room to shift without black edges.
+       scaleX(-1) mirrors for selfie; applied via JS so stabilization can add translate. */
+    transform: scaleX(-1) scale(1.18);
+    transform-origin: center center;
+    will-change: transform;
+    /* Smooth out jitter — short duration so it feels responsive not laggy */
+    transition: transform 0.05s linear;
+    -webkit-playsinline: true;
+  }
+
+
+  /* Camera flip button — inside viewfinder top-right */
+  .flip-btn {
+    position: absolute; top: 12px; right: 12px; z-index: 8;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.25);
+    color: #fff; font-size: 18px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.18s, transform 0.3s;
+    -webkit-appearance: none; appearance: none;
+    touch-action: manipulation; -webkit-user-select: none; user-select: none;
+    /* Hide on desktop where facingMode has no meaning */
+  }
+  .flip-btn:hover  { background: rgba(137,207,240,0.25); border-color: var(--accent); }
+  .flip-btn:active { transform: rotate(180deg); }
+  .flip-btn.spinning { animation: flipSpin 0.35s ease-out forwards; }
+  @keyframes flipSpin { 0%{transform:rotate(0deg)} 100%{transform:rotate(180deg)} }
+  /* Only show on touch devices */
+  @media (hover: hover) and (pointer: fine) { .flip-btn { display: none; } }
+
+  /* Horizon indicator line — shown inside viewfinder when horizon lock is on */
+  .horizon-line {
+    position: absolute; left: 10%; width: 80%; height: 2px;
+    top: 50%; transform: translateY(-50%);
+    z-index: 7; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .horizon-line::before, .horizon-line::after {
+    content: ''; display: block; height: 2px; flex: 1;
+    background: linear-gradient(to right, transparent, rgba(137,207,240,0.7));
+  }
+  .horizon-line::after {
+    background: linear-gradient(to left, transparent, rgba(137,207,240,0.7));
+  }
+  .horizon-center {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(137,207,240,0.9); flex-shrink: 0; margin: 0 6px;
+    background: transparent;
+  }
+  .horizon-line.visible { opacity: 1; }
+
+  /* Horizon lock badge */
+  .horizon-badge {
+    position: absolute; bottom: 40px; left: 12px; z-index: 6;
+    display: flex; align-items: center; gap: 5px;
+    background: rgba(0,0,0,0.5); border: 1px solid rgba(137,207,240,0.6);
+    border-radius: 20px; padding: 4px 10px;
+    font-family: 'DM Mono', ui-monospace, monospace; font-size: 10px;
+    color: rgba(137,207,240,0.9); pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  }
+  .horizon-badge.visible { opacity: 1; }
+  .horizon-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+  /* Stabilization active indicator badge */
+  .stab-badge {
+    position: absolute; bottom: 12px; left: 12px; z-index: 6;
+    display: flex; align-items: center; gap: 5px;
+    background: rgba(0,0,0,0.5); border: 1px solid var(--accent);
+    border-radius: 20px; padding: 4px 10px;
+    font-family: 'DM Mono', ui-monospace, monospace; font-size: 10px;
+    color: var(--accent); pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  }
+  .stab-badge.visible { opacity: 1; }
+  .stab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.5s ease-in-out infinite; }
+
+  /* Stabilization toggle button */
+  .stab-toggle {
+    display: flex; align-items: center; gap: 7px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 13px; cursor: pointer;
+    font-family: 'DM Sans', -apple-system, sans-serif; font-size: 13px;
+    color: var(--muted); transition: all 0.18s;
+    -webkit-appearance: none; appearance: none; touch-action: manipulation;
+    -webkit-user-select: none; user-select: none;
+  }
+  .stab-toggle:hover { border-color: var(--accent); color: var(--text); }
+  .stab-toggle.on { background: rgba(137,207,240,0.12); border-color: var(--accent); color: var(--accent); }
+  .stab-toggle-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: background 0.2s; flex-shrink: 0; }
+  .stab-toggle.on .stab-toggle-dot { background: var(--accent); }
+
+  /* Corners */
+  .corner { position: absolute; width: 24px; height: 24px; z-index: 5; pointer-events: none; }
+  .corner::before, .corner::after { content: ''; position: absolute; background: var(--accent); border-radius: 2px; }
+  .corner-tl{top:12px;left:12px}    .corner-tl::before{width:2px;height:18px;top:0;left:0}   .corner-tl::after{width:18px;height:2px;top:0;left:0}
+  .corner-tr{top:12px;right:12px}   .corner-tr::before{width:2px;height:18px;top:0;right:0}  .corner-tr::after{width:18px;height:2px;top:0;right:0}
+  .corner-bl{bottom:12px;left:12px} .corner-bl::before{width:2px;height:18px;bottom:0;left:0} .corner-bl::after{width:18px;height:2px;bottom:0;left:0}
+  .corner-br{bottom:12px;right:12px} .corner-br::before{width:2px;height:18px;bottom:0;right:0} .corner-br::after{width:18px;height:2px;bottom:0;right:0}
+
+  /* Countdown */
+  .countdown-overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:10; pointer-events:none; opacity:0; transition:opacity 0.3s; }
+  .countdown-overlay.visible { opacity:1; }
+  .countdown-number { font-family:'DM Mono',ui-monospace,monospace; font-size:clamp(60px,18vw,160px); font-weight:500; color:var(--accent); line-height:1; text-shadow:0 0 60px rgba(137,207,240,0.5); }
+  .countdown-number.pop { animation:countPop 0.9s ease-out forwards; }
+  @keyframes countPop { 0%{transform:scale(1.4);opacity:0} 15%{transform:scale(1);opacity:1} 85%,100%{transform:scale(1);opacity:1} }
+  .countdown-label { margin-top:8px; font-size:13px; letter-spacing:0.12em; text-transform:uppercase; color:rgba(255,255,255,0.6); font-family:'DM Mono',ui-monospace,monospace; }
+
+  /* REC badge */
+  .rec-badge { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:10; display:flex; align-items:center; gap:7px; background:rgba(0,0,0,0.6); border:1px solid rgba(255,68,68,0.6); border-radius:20px; padding:5px 14px; opacity:0; pointer-events:none; transition:opacity 0.3s; white-space:nowrap; }
+  .rec-badge.visible { opacity:1; }
+  .rec-dot { width:8px; height:8px; border-radius:50%; background:var(--rec); animation:recPulse 1s ease-in-out infinite; flex-shrink:0; }
+  @keyframes recPulse { 0%,100%{opacity:1} 50%{opacity:0.25} }
+  .rec-time { font-family:'DM Mono',ui-monospace,monospace; font-size:13px; color:#fff; letter-spacing:0.05em; }
+
+  /* Geo viewfinder preview */
+  .geo-stamp-preview { position:absolute; bottom:10px; right:10px; z-index:6; font-family:'DM Mono',ui-monospace,monospace; font-size:10px; color:rgba(255,255,255,0.75); background:rgba(0,0,0,0.45); border-radius:5px; padding:3px 7px; pointer-events:none; display:none; max-width:65%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+  .geo-stamp-preview.visible { display:block; }
+
+  /* Flash */
+  .flash-overlay { position:absolute; inset:0; background:#fff; z-index:20; opacity:0; pointer-events:none; }
+  .flash-overlay.go { animation:flash 0.5s ease-out forwards; }
+  @keyframes flash { 0%{opacity:1} 100%{opacity:0} }
+
+  /* Status bar */
+  .status-bar { display:flex; align-items:center; padding:0 2px; height:22px; }
+  .status-text { font-family:'DM Mono',ui-monospace,monospace; font-size:11px; color:var(--muted); }
+  .status-text.active { color:var(--accent); }
+
+  /* ── Controls ── */
+  .controls { display: flex; flex-direction: column; gap: 12px; }
+  .control-group { display: flex; flex-direction: column; gap: 8px; }
+  label { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-family: 'DM Mono', ui-monospace, monospace; }
+
+  /* Timer grid */
+  .timer-options { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .timer-btn {
+    padding: 10px 4px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted);
+    border-radius: 10px; font-family: 'DM Mono', ui-monospace, monospace;
+    font-size: 13px; cursor: pointer; transition: all 0.18s;
+    min-height: 44px; text-align: center;
+    -webkit-user-select: none; user-select: none;
+    /* Smooth highlight on iOS */
+    -webkit-appearance: none; appearance: none;
+  }
+  .timer-btn:hover  { border-color: var(--accent); color: var(--text); }
+  .timer-btn.active { background: var(--accent); border-color: var(--accent); color: #0d0d0f; font-weight: 500; }
+
+  /* Action buttons */
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  /* Base button styles — -webkit-appearance: none fixes iOS default button styling */
+  .btn-primary {
+    width: 100%; padding: 16px;
+    background: var(--accent); color: #0d0d0f;
+    border: none; border-radius: 12px;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+    transition: background 0.18s, transform 0.1s;
+    letter-spacing: -0.01em; min-height: 52px;
+    touch-action: manipulation;
+    -webkit-appearance: none; appearance: none;
+    /* Prevent iOS from rounding buttons */
+    border-radius: 12px;
+  }
+  .btn-primary:hover   { background: var(--accent-dim); }
+  .btn-primary:active  { transform: scale(0.97); }
+  .btn-primary:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; transform: none; }
+  .btn-primary.stop    { background: var(--rec); color: #fff; }
+  .btn-primary.stop:hover { background: #cc2222; }
+
+  .btn-secondary {
+    width: 100%; padding: 14px;
+    background: transparent; color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 12px;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 16px; font-weight: 400; cursor: pointer;
+    transition: all 0.18s; min-height: 52px;
+    touch-action: manipulation;
+    -webkit-appearance: none; appearance: none;
+  }
+  .btn-secondary:hover  { border-color: var(--accent-dim); color: var(--accent-dim); }
+  .btn-secondary:active { transform: scale(0.97); }
+
+  /* ── Review panels ── */
+  .review-panel { display: none; flex-direction: column; gap: 14px; }
+  .review-panel.visible { display: flex; }
+  .review-panel img, .review-panel video {
+    width: 100%; border-radius: var(--radius); border: 1px solid var(--accent);
+    display: block; background: #000;
+    /* Prevent iOS from adding controls to images */
+    -webkit-touch-callout: none;
+  }
+  /* iOS Safari: make video player controls visible on dark bg */
+  .review-panel video { -webkit-media-controls-panel { background: rgba(0,0,0,0.7); } }
+  .review-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  /* Geo tag */
+  .geo-stamp-tag { display: flex; align-items: center; gap: 6px; font-family: 'DM Mono', ui-monospace, monospace; font-size: 11px; color: var(--muted); padding: 0 2px; flex-wrap: wrap; }
+  .geo-stamp-tag span { color: var(--accent); }
+
+  /* Video review wrapper */
+  .video-wrap { position: relative; border-radius: var(--radius); overflow: hidden; }
+  .video-wrap video { border-radius: var(--radius); }
+  .video-geo-overlay { position: absolute; bottom: 12px; right: 12px; font-family: 'DM Mono', ui-monospace, monospace; font-size: 11px; color: rgba(255,255,255,0.85); background: rgba(0,0,0,0.55); border-radius: 5px; padding: 4px 8px; pointer-events: none; display: none; max-width: 60%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .video-geo-overlay.visible { display: block; }
+
+  /* Voice hint */
+  .voice-hint { background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; padding: 13px 14px; display: flex; align-items: flex-start; gap: 10px; }
+  .voice-hint-icon { font-size: 18px; flex-shrink: 0; margin-top: 2px; }
+  .voice-hint-text { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .voice-hint-text strong { color: var(--text); font-weight: 500; }
+  .voice-keywords { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .voice-kw { background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 8px; font-family: 'DM Mono', ui-monospace, monospace; font-size: 10px; color: var(--accent); letter-spacing: 0.04em; -webkit-user-select: none; user-select: none; }
+
+  /* Safari note */
+  .safari-note { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 13px; font-size: 11px; color: var(--muted); font-family: 'DM Mono', ui-monospace, monospace; line-height: 1.5; }
+  .safari-note strong { color: var(--text); }
+  .safari-note.show { display: block; }
+
+  /* ── Footer ── */
+  footer {
+    border-top: 1px solid var(--border);
+    /* Push up past home indicator */
+    padding: 14px 0 max(14px, calc(var(--sab) + 8px));
+    font-size: 11px; color: var(--muted);
+    font-family: 'DM Mono', ui-monospace, monospace;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+
+  /* ── Permission screen ── */
+  #permission-screen {
+    position: fixed; inset: 0; background: var(--bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 20px; z-index: 100;
+    padding: max(24px, calc(var(--sat) + 20px)) 28px max(24px, calc(var(--sab) + 20px));
+    text-align: center;
+  }
+  #permission-screen.hidden { display: none; }
+  .perm-icon { font-size: 52px; }
+  .perm-title { font-size: clamp(20px, 5vw, 24px); font-weight: 600; letter-spacing: -0.02em; }
+  .perm-desc { color: var(--muted); max-width: 380px; line-height: 1.6; font-size: clamp(13px, 3.5vw, 15px); }
+  #btn-grant {
+    padding: 16px 40px; background: var(--accent); color: #0d0d0f;
+    border: none; border-radius: 14px;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 16px; font-weight: 600; cursor: pointer; transition: background 0.18s;
+    min-height: 52px; touch-action: manipulation; width: 100%; max-width: 300px;
+    -webkit-appearance: none; appearance: none;
+  }
+  #btn-grant:hover    { background: var(--accent-dim); }
+  #btn-grant:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+  .perm-note { font-size: 11px; color: var(--muted); font-family: 'DM Mono', ui-monospace, monospace; }
+
+  /* ── Breakpoints ── */
+
+  /* Tablet / iPad / macOS: side-by-side controls */
+  @media (min-width: 600px) {
+    main { gap: 20px; padding: 20px 0; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: end; }
+    .actions { display: flex; flex-direction: column; gap: 8px; }
+    .timer-btn { font-size: 14px; padding: 11px 4px; }
+    .btn-primary, .btn-secondary { font-size: 15px; min-height: 48px; }
+  }
+
+  /* iPad Pro landscape / macOS: wider shell */
+  @media (min-width: 900px) {
+    .shell { padding-left: max(24px, var(--sal)); padding-right: max(24px, var(--sar)); }
+    main { gap: 22px; padding: 22px 0; }
+  }
+
+  /* Small iPhones (SE, mini) */
+  @media (max-width: 380px) {
+    .shell { padding-left: max(12px, var(--sal)); padding-right: max(12px, var(--sar)); }
+    .timer-options { gap: 4px; }
+    .timer-btn { font-size: 11px; padding: 9px 2px; min-height: 40px; }
+    .geo-pill { max-width: 130px; }
+    .btn-primary, .btn-secondary { font-size: 14px; padding: 13px; min-height: 48px; }
+  }
+
+  /* iPhone / iPad landscape */
+  @media (max-height: 500px) and (orientation: landscape) {
+    header { padding-top: max(8px, var(--sat)); padding-bottom: 8px; }
+    main { gap: 10px; padding: 10px 0; }
+    .viewfinder-wrap { aspect-ratio: 16/7; }
+    .countdown-number { font-size: clamp(40px, 12vw, 100px); }
+    /* In landscape, safe areas are on the sides */
+    .shell { padding-left: max(16px, var(--sal)); padding-right: max(16px, var(--sar)); }
+  }
+
+  /* macOS Safari: hover states should feel native */
+  @media (hover: hover) and (pointer: fine) {
+    .timer-btn:hover   { border-color: var(--accent); color: var(--text); background: rgba(137,207,240,0.08); }
+    .btn-primary:hover { background: var(--accent-dim); }
+    .mode-btn:hover    { color: var(--text); background: rgba(255,255,255,0.05); }
+  }
+
+  /* Prefer reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+
+  /* macOS dark mode (already dark, but ensure no flash if system is light) */
+  @media (prefers-color-scheme: light) {
+    /* Keep app dark regardless — it's a camera app */
+    :root { color-scheme: dark; }
+  }
+</style>
+</head>
+<body>
+
+<div id="permission-screen">
+  <div class="perm-icon">📷</div>
+  <div class="perm-title">Snap needs camera, mic &amp; location</div>
+  <div class="perm-desc">Camera + mic enable the live preview and voice commands. Location stamps your city and coordinates onto photos and videos.</div>
+  <button id="btn-grant">Grant access</button>
+  <div class="perm-note">Everything stays on your device — nothing is uploaded.</div>
+</div>
+
+<div class="shell">
+  <header>
+    <div class="logo">snap<span>.cam</span></div>
+    <div class="header-right">
+      <div class="geo-pill" id="geo-pill"><div class="geo-dot"></div><span id="geo-label">no location</span></div>
+      <div class="mic-status"><div class="mic-dot" id="mic-dot"></div><span id="mic-label">mic off</span></div>
+    </div>
+  </header>
+
+  <main>
+    <div id="camera-section">
+
+      <div class="mode-switcher">
+        <button class="mode-btn active" id="mode-photo">📷 Photo</button>
+        <button class="mode-btn"        id="mode-video">🎥 Video</button>
+      </div>
+
+      <div class="viewfinder-wrap">
+        <!-- playsinline is critical for iOS — without it video goes fullscreen -->
+        <video id="video" autoplay playsinline muted webkit-playsinline></video>
+        <button class="flip-btn" id="flip-btn" title="Flip camera">🔄</button>
+        <div class="corner corner-tl"></div><div class="corner corner-tr"></div>
+        <div class="corner corner-bl"></div><div class="corner corner-br"></div>
+        <div class="countdown-overlay" id="countdown-overlay">
+          <div class="countdown-number" id="countdown-number">5</div>
+          <div class="countdown-label"  id="countdown-label">get ready</div>
+        </div>
+        <div class="rec-badge" id="rec-badge"><div class="rec-dot"></div><span class="rec-time" id="rec-time">00:00</span></div>
+        <div class="geo-stamp-preview" id="geo-stamp-preview"></div>
+        <div class="stab-badge" id="stab-badge"><div class="stab-dot"></div>stabilizing</div>
+        <div class="horizon-badge" id="horizon-badge"><div class="horizon-badge-dot"></div>horizon lock</div>
+        <div class="horizon-line" id="horizon-line"><div class="horizon-center"></div></div>
+        <div class="flash-overlay" id="flash-overlay"></div>
+      </div>
+
+      <div class="status-bar"><span class="status-text" id="status-text">ready</span></div>
+
+      <!-- Safari / iOS voice note -->
+      <div class="safari-note" id="safari-note">
+        <strong>Voice commands unavailable</strong> — Safari doesn't support continuous speech recognition. Use the button or Space bar instead.
+      </div>
+
+      <div class="controls">
+        <div class="control-group">
+          <label>Countdown timer</label>
+          <div class="timer-options">
+            <button class="timer-btn"        data-sec="0">Now</button>
+            <button class="timer-btn"        data-sec="3">3s</button>
+            <button class="timer-btn active" data-sec="5">5s</button>
+            <button class="timer-btn"        data-sec="10">10s</button>
+            <button class="timer-btn"        data-sec="20">20s</button>
+            <button class="timer-btn"        data-sec="25">25s</button>
+            <button class="timer-btn"        data-sec="30">30s</button>
+            <button class="timer-btn"        data-sec="35">35s</button>
+            <button class="timer-btn"        data-sec="45">45s</button>
+            <button class="timer-btn"        data-sec="60">1m</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn-primary"   id="btn-main">Start countdown</button>
+          <button class="btn-secondary" id="btn-cancel" style="display:none">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Stabilization controls -->
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">
+          <label style="margin:0">Video stabilization</label>
+          <button class="stab-toggle" id="stab-toggle">
+            <div class="stab-toggle-dot"></div>
+            <span id="stab-label">Off</span>
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">
+          <label style="margin:0">Horizon lock</label>
+          <button class="stab-toggle" id="horizon-toggle">
+            <div class="stab-toggle-dot"></div>
+            <span id="horizon-label">Off</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="voice-hint" id="voice-hint">
+        <div class="voice-hint-icon">🎤</div>
+        <div>
+          <div class="voice-hint-text"><strong>Voice commands</strong> — say any of these to start:</div>
+          <div class="voice-keywords">
+            <span class="voice-kw">snap</span><span class="voice-kw">photo</span>
+            <span class="voice-kw">cheese</span><span class="voice-kw">shoot</span>
+            <span class="voice-kw">capture</span><span class="voice-kw">record</span>
+            <span class="voice-kw">smile</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Photo review -->
+    <div class="review-panel" id="photo-review">
+      <img id="photo-img" src="" alt="Captured photo">
+      <div class="geo-stamp-tag" id="photo-geo-tag" style="display:none">📍 <span id="photo-geo-text"></span></div>
+      <div class="review-actions">
+        <button class="btn-secondary" id="btn-retake">Retake</button>
+        <a id="dl-photo" class="btn-primary" style="text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:16px" download="snap.jpg">Download</a>
+      </div>
+    </div>
+
+    <!-- Video review -->
+    <div class="review-panel" id="video-review">
+      <div class="video-wrap">
+        <video id="review-video" controls playsinline webkit-playsinline></video>
+        <div class="video-geo-overlay" id="video-geo-overlay"></div>
+      </div>
+      <div class="geo-stamp-tag" id="video-geo-tag" style="display:none">📍 <span id="video-geo-text"></span></div>
+      <div class="review-actions">
+        <button class="btn-secondary" id="btn-rerecord">Record again</button>
+        <a id="dl-video" class="btn-primary" style="text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;padding:16px" download="snap.webm">Download</a>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <span>media stays on your device</span>
+    <span id="footer-time"></span>
+  </footer>
+</div>
+
+<canvas id="canvas-capture" style="display:none"></canvas>
+
+<script>
+// ─── Detect Apple platform ────────────────────────────────────────────────────
+const IS_IOS    = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_SAFARI = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+const IS_MACOS  = navigator.platform?.startsWith('Mac') && !IS_IOS;
+// iOS Safari does not support MediaRecorder with webm; use mp4 only
+const IOS_VIDEO_MIME = 'video/mp4';
+
+// ─── State ───────────────────────────────────────────────────────────────────
+const S = {
+  videoStream: null, audioStream: null,
+  mode: 'photo', countdownSec: 5,
+  phase: 'idle', // idle | countdown | recording
+  countdownTimer: null,
+  mediaRecorder: null, chunks: [],
+  recTimer: null, recSeconds: 0,
+  geo: { lat:null, lng:null, city:null, ready:false, failed:false },
+  facingMode: 'user',   // 'user' = front, 'environment' = back
+};
+
+// ─── DOM ─────────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const permScreen     = $('permission-screen');
+const btnGrant       = $('btn-grant');
+const videoEl        = $('video');
+const canvasCap      = $('canvas-capture');
+const cdOverlay      = $('countdown-overlay');
+const cdNum          = $('countdown-number');
+const cdLabel        = $('countdown-label');
+const flashEl        = $('flash-overlay');
+const recBadge       = $('rec-badge');
+const recTimeEl      = $('rec-time');
+const statusEl       = $('status-text');
+const btnMain        = $('btn-main');
+const btnCancel      = $('btn-cancel');
+const photoReview    = $('photo-review');
+const photoImg       = $('photo-img');
+const dlPhoto        = $('dl-photo');
+const btnRetake      = $('btn-retake');
+const videoReview    = $('video-review');
+const reviewVideoEl  = $('review-video');
+const dlVideo        = $('dl-video');
+const btnRerecord    = $('btn-rerecord');
+const micDot         = $('mic-dot');
+const micLabel       = $('mic-label');
+const timerBtns      = document.querySelectorAll('.timer-btn');
+const footerTime     = $('footer-time');
+const flipBtn        = $('flip-btn');
+const modeBtns       = { photo: $('mode-photo'), video: $('mode-video') };
+const geoPill        = $('geo-pill');
+const geoLabel       = $('geo-label');
+const geoStampPrev   = $('geo-stamp-preview');
+const photoGeoTag    = $('photo-geo-tag');
+const photoGeoText   = $('photo-geo-text');
+const videoGeoTag    = $('video-geo-tag');
+const videoGeoText   = $('video-geo-text');
+const videoGeoOverlay= $('video-geo-overlay');
+const safariNote     = $('safari-note');
+const voiceHint      = $('voice-hint');
+
+// ─── Clock ───────────────────────────────────────────────────────────────────
+(function tick(){ footerTime.textContent = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'}); setTimeout(tick,1000); })();
+
+// ─── Geo ─────────────────────────────────────────────────────────────────────
+function initGeo() {
+  if (!navigator.geolocation) {
+    S.geo.failed = true;
+    geoPill.classList.add('error');
+    geoLabel.textContent = 'no GPS';
+    return;
+  }
+
+  geoPill.classList.remove('error', 'active');
+  geoLabel.textContent = 'locating…';
+
+  navigator.geolocation.getCurrentPosition(
+    async pos => {
+      S.geo.lat = pos.coords.latitude.toFixed(5);
+      S.geo.lng = pos.coords.longitude.toFixed(5);
+
+      // Primary: BigDataCloud free reverse geocode (no key, CORS-friendly)
+      try {
+        const r = await fetch(
+          'https://api.bigdatacloud.net/data/reverse-geocode-client' +
+          '?latitude=' + S.geo.lat + '&longitude=' + S.geo.lng + '&localityLanguage=en'
+        );
+        if (r.ok) {
+          const d = await r.json();
+          S.geo.city = d.city || d.locality || d.principalSubdivision || null;
+        }
+      } catch (_) {
+        // Fallback: Nominatim
+        try {
+          const r2 = await fetch(
+            'https://nominatim.openstreetmap.org/reverse?lat=' + S.geo.lat +
+            '&lon=' + S.geo.lng + '&format=json',
+            { headers: { 'Accept-Language': 'en', 'User-Agent': 'SnapCamApp/1.0' } }
+          );
+          if (r2.ok) {
+            const d2 = await r2.json();
+            const a = d2.address || {};
+            S.geo.city = a.city || a.town || a.village || a.county || a.state || null;
+          }
+        } catch (_2) {
+          S.geo.city = null;
+        }
+      }
+
+      S.geo.ready = true;
+      geoPill.classList.add('active');
+      geoLabel.textContent = S.geo.city
+        ? S.geo.city
+        : S.geo.lat + ', ' + S.geo.lng;
+      geoStampPrev.textContent = buildStamp();
+      geoStampPrev.classList.add('visible');
+    },
+    err => {
+      S.geo.failed = true;
+      geoPill.classList.add('error');
+      if      (err.code === 1) geoLabel.textContent = 'location denied';
+      else if (err.code === 2) geoLabel.textContent = 'position unavailable';
+      else if (err.code === 3) geoLabel.textContent = 'location timed out';
+      else                     geoLabel.textContent = 'GPS error';
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+  );
+}
+function buildStamp(date=true) {
+  const p=[];
+  if(S.geo.city) p.push(S.geo.city);
+  if(S.geo.lat)  p.push(`${S.geo.lat}, ${S.geo.lng}`);
+  if(date){ const n=new Date(); p.push(n.toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'})); p.push(n.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'})); }
+  return p.join('  ·  ');
+}
+
+// ─── Permissions + camera stream ─────────────────────────────────────────────
+
+// Start (or restart) the camera stream with the current facingMode
+async function startCamera(keepAudio = false) {
+  // Stop existing video tracks
+  if (S.videoStream) S.videoStream.getTracks().forEach(t => t.stop());
+
+  const constraints = {
+    video: { width:{ideal:1920}, height:{ideal:1080}, facingMode: S.facingMode },
+    audio: !keepAudio,
+  };
+  const av = await navigator.mediaDevices.getUserMedia(constraints);
+
+  S.videoStream = new MediaStream(av.getVideoTracks());
+  if (!keepAudio) S.audioStream = new MediaStream(av.getAudioTracks());
+
+  videoEl.srcObject = S.videoStream;
+  await videoEl.play();
+
+  // Mirror front camera, don't mirror back camera
+  updateVideoMirror();
+}
+
+function updateVideoMirror() {
+  // Delegate to the single transform builder so stabilization / horizon offsets
+  // are preserved and the mirror always matches the active camera.
+  applyStabTransform();
+}
+
+// Flip between front and back camera
+async function switchCamera() {
+  if (S.phase !== 'idle') return;
+  flipBtn.classList.add('spinning');
+  setTimeout(() => flipBtn.classList.remove('spinning'), 400);
+
+  S.facingMode = S.facingMode === 'user' ? 'environment' : 'user';
+  setStatus('switching camera…');
+  try {
+    await startCamera(true); // keep existing audio stream
+    setStatus('ready');
+  } catch(e) {
+    // If back camera unavailable, revert
+    S.facingMode = S.facingMode === 'user' ? 'environment' : 'user';
+    await startCamera(true).catch(()=>{});
+    setStatus('back camera unavailable');
+    setTimeout(() => setStatus('ready'), 2000);
+  }
+}
+
+flipBtn.addEventListener('click', switchCamera);
+
+btnGrant.addEventListener('click', async () => {
+  btnGrant.disabled = true;
+  btnGrant.textContent = 'Requesting…';
+  try {
+    // On iOS Safari, getUserMedia must be called directly from a user gesture
+    await startCamera(false);
+    permScreen.classList.add('hidden');
+    setStatus('ready');
+    initVoice();
+    initGeo();
+  } catch(e) {
+    btnGrant.disabled = false;
+    btnGrant.textContent = 'Grant access';
+    const msg = e.name === 'NotAllowedError'
+      ? 'Camera or mic access was denied. Please allow it in Settings → Safari → Camera & Microphone.'
+      : 'Could not access camera/mic: ' + e.message;
+    alert(msg);
+  }
+});
+
+// ─── Mode switcher ────────────────────────────────────────────────────────────
+modeBtns.photo.addEventListener('click', () => switchMode('photo'));
+modeBtns.video.addEventListener('click', () => switchMode('video'));
+function switchMode(m) {
+  if (S.phase !== 'idle') return;
+  S.mode = m;
+  modeBtns.photo.classList.toggle('active', m==='photo');
+  modeBtns.video.classList.toggle('active', m==='video');
+  setStatus('ready');
+}
+
+// ─── Timer selection ──────────────────────────────────────────────────────────
+timerBtns.forEach(b => b.addEventListener('click', () => {
+  if (S.phase !== 'idle') return;
+  timerBtns.forEach(t => t.classList.remove('active'));
+  b.classList.add('active');
+  S.countdownSec = parseInt(b.dataset.sec, 10);
+  btnMain.textContent = S.countdownSec===0 ? 'Capture now' : 'Start countdown';
+}));
+
+// ─── Status ───────────────────────────────────────────────────────────────────
+function setStatus(txt, active=false) {
+  statusEl.textContent = txt;
+  statusEl.classList.toggle('active', active);
+}
+
+// ─── Buttons ──────────────────────────────────────────────────────────────────
+btnMain.addEventListener('click', () => {
+  if (S.phase==='idle') startCountdown();
+  else if (S.phase==='recording') stopRecording(false);
+});
+btnCancel.addEventListener('click', () => {
+  if (S.phase==='countdown') cancelCountdown();
+  else if (S.phase==='recording') stopRecording(true);
+});
+
+// ─── Countdown ────────────────────────────────────────────────────────────────
+function startCountdown() {
+  if (S.countdownSec===0) {
+    S.phase='countdown'; timerBtns.forEach(b=>b.disabled=true); btnMain.disabled=true;
+    S.mode==='photo' ? capturePhoto() : startRecording(); return;
+  }
+  S.phase='countdown'; btnMain.disabled=true; btnCancel.style.display='block';
+  timerBtns.forEach(b=>b.disabled=true); cdLabel.textContent='get ready';
+  let n=S.countdownSec;
+  const action=S.mode==='photo'?'photo in':'recording in';
+  function tick(){ if(n<=0){hideCd();S.mode==='photo'?capturePhoto():startRecording();return;} setStatus(`${action} ${n}…`,true); showCd(n); n--; S.countdownTimer=setTimeout(tick,1000); }
+  tick();
+}
+function showCd(n) { cdNum.textContent=n; cdNum.classList.remove('pop'); void cdNum.offsetWidth; cdNum.classList.add('pop'); cdOverlay.classList.add('visible'); }
+function hideCd()  { cdOverlay.classList.remove('visible'); }
+function cancelCountdown() { clearTimeout(S.countdownTimer); hideCd(); resetIdle('cancelled'); }
+
+// ─── Photo capture ────────────────────────────────────────────────────────────
+function capturePhoto() {
+  const w=videoEl.videoWidth||1280, h=videoEl.videoHeight||720;
+  canvasCap.width=w; canvasCap.height=h;
+  const ctx=canvasCap.getContext('2d');
+  // Mirror canvas only for front camera (back camera is already natural)
+  ctx.save();
+  if (S.facingMode === 'user') { ctx.scale(-1,1); ctx.drawImage(videoEl,-w,0,w,h); }
+  else { ctx.drawImage(videoEl,0,0,w,h); }
+  ctx.restore();
+
+  if (S.geo.ready) {
+    const stamp=buildStamp(true);
+    const fs=Math.max(14,Math.round(w*0.016));
+    ctx.font=`${fs}px monospace`;
+    const pad=Math.round(fs*0.6), tw=ctx.measureText(stamp).width;
+    const bw=tw+pad*2, bh=fs+pad*2, x=w-bw-pad, y=h-bh-pad;
+    ctx.fillStyle='rgba(0,0,0,0.5)';
+    ctx.beginPath(); ctx.roundRect(x,y,bw,bh,6); ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,0.9)';
+    ctx.fillText(stamp,x+pad,y+pad+fs*0.85);
+  }
+
+  flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go');
+
+  const url=canvasCap.toDataURL('image/jpeg',0.95);
+  photoImg.src=url; dlPhoto.href=url;
+
+  if (S.geo.ready) {
+    photoGeoText.textContent=S.geo.city?`${S.geo.city}  ·  ${S.geo.lat}, ${S.geo.lng}`:`${S.geo.lat}, ${S.geo.lng}`;
+    photoGeoTag.style.display='flex';
+  } else { photoGeoTag.style.display='none'; }
+
+  setTimeout(()=>{ showSection('photo-review'); setStatus('photo taken ✓',true); resetIdle(null); },450);
+}
+
+// ─── Video recording ──────────────────────────────────────────────────────────
+function startRecording() {
+  const recStream=new MediaStream([...S.videoStream.getVideoTracks(),...S.audioStream.getTracks()]);
+
+  // iOS Safari only supports video/mp4; other browsers prefer webm
+  let mime='';
+  if (IS_IOS) {
+    mime = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : '';
+  } else {
+    mime = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4']
+             .find(t=>MediaRecorder.isTypeSupported(t))||'';
+  }
+
+  const stampAtStart=S.geo.ready?buildStamp(true):null;
+  const recordedFacing=S.facingMode; // lock the camera used so review mirrors correctly
+  S.chunks=[];
+  S.mediaRecorder=new MediaRecorder(recStream, mime?{mimeType:mime}:{});
+  S.mediaRecorder.ondataavailable=e=>{ if(e.data?.size>0) S.chunks.push(e.data); };
+  S.mediaRecorder.onstop=()=>{
+    if(S._discard){S._discard=false;return;}
+    const blob=new Blob(S.chunks,{type:mime||'video/mp4'});
+    const url=URL.createObjectURL(blob);
+    const ext=mime.includes('mp4')?'mp4':'webm';
+    reviewVideoEl.src=url;
+    // Mirror playback only when the front camera was used, matching the live preview
+    reviewVideoEl.style.transform = recordedFacing==='user' ? 'scaleX(-1)' : 'scaleX(1)';
+    dlVideo.href=url; dlVideo.download=`snap.${ext}`;
+    if(stampAtStart){ videoGeoOverlay.textContent=stampAtStart; videoGeoOverlay.classList.add('visible'); videoGeoText.textContent=S.geo.city?`${S.geo.city}  ·  ${S.geo.lat}, ${S.geo.lng}`:`${S.geo.lat}, ${S.geo.lng}`; videoGeoTag.style.display='flex'; }
+    else { videoGeoOverlay.classList.remove('visible'); videoGeoTag.style.display='none'; }
+    showSection('video-review'); setStatus('video saved ✓',true);
+  };
+
+  S.mediaRecorder.start(100);
+  S.phase='recording'; S.recSeconds=0; recTimeEl.textContent='00:00'; recBadge.classList.add('visible');
+  S.recTimer=setInterval(()=>{ S.recSeconds++; const m=String(Math.floor(S.recSeconds/60)).padStart(2,'0'),s=String(S.recSeconds%60).padStart(2,'0'); recTimeEl.textContent=`${m}:${s}`; },1000);
+  btnMain.disabled=false; btnMain.textContent='⏹ Stop recording'; btnMain.classList.add('stop');
+  btnCancel.textContent='Discard'; btnCancel.style.display='block';
+  timerBtns.forEach(b=>b.disabled=true); setStatus('● recording…',true);
+}
+
+function stopRecording(discard=false) {
+  S._discard=discard; clearInterval(S.recTimer); recBadge.classList.remove('visible');
+  if(S.mediaRecorder?.state!=='inactive') S.mediaRecorder.stop();
+  resetIdle(discard?'recording discarded':null);
+  if(discard) setStatus('recording discarded');
+}
+
+// ─── UI helpers ───────────────────────────────────────────────────────────────
+function resetIdle(msg) {
+  S.phase='idle'; btnMain.disabled=false;
+  btnMain.textContent=S.countdownSec===0?'Capture now':'Start countdown';
+  btnMain.classList.remove('stop'); btnCancel.textContent='Cancel'; btnCancel.style.display='none';
+  timerBtns.forEach(b=>b.disabled=false);
+  if(msg){setStatus(msg);setTimeout(()=>setStatus('ready'),1800);}
+}
+function showSection(id) { $('camera-section').style.display='none'; photoReview.classList.remove('visible'); videoReview.classList.remove('visible'); $(id).classList.add('visible'); }
+function showCamera()    { $('camera-section').style.display=''; photoReview.classList.remove('visible'); videoReview.classList.remove('visible'); resetIdle(null); setStatus('ready'); }
+btnRetake.addEventListener('click', showCamera);
+btnRerecord.addEventListener('click', showCamera);
+
+// ─── Voice recognition ────────────────────────────────────────────────────────
+// Safari (iOS + macOS) does not support continuous SpeechRecognition.
+// We detect this and show a note instead of silently failing.
+const TRIGGERS=['snap','photo','take photo','cheese','shoot','capture','record','smile'];
+let recognition=null, recActive=false;
+
+function initVoice() {
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if (!SR) {
+    micLabel.textContent='not supported';
+    micDot.style.display='none';
+    // Show Safari note, hide voice hint
+    if (IS_SAFARI || IS_IOS) { safariNote.classList.add('show'); voiceHint.style.display='none'; }
+    return;
+  }
+
+  // Safari technically has webkitSpeechRecognition but continuous mode is broken
+  // Detect by checking if it's Safari without Chrome engine
+  if (IS_SAFARI && !window.chrome) {
+    micLabel.textContent='unavailable';
+    safariNote.classList.add('show');
+    voiceHint.style.display='none';
+    return;
+  }
+
+  recognition=new SR();
+  recognition.continuous=true; recognition.interimResults=true;
+  recognition.lang='en-US'; recognition.maxAlternatives=3;
+  recognition.onstart=()=>{ recActive=true; micDot.classList.add('listening'); micLabel.textContent='listening'; };
+  recognition.onresult=e=>{
+    for(let i=e.resultIndex;i<e.results.length;i++)
+      for(let j=0;j<e.results[i].length;j++){
+        const t=e.results[i][j].transcript.toLowerCase().trim();
+        if(TRIGGERS.some(kw=>t.includes(kw))&&S.phase==='idle'){
+          micDot.classList.remove('listening'); micDot.classList.add('triggered');
+          setTimeout(()=>{micDot.classList.remove('triggered');micDot.classList.add('listening');},800);
+          startCountdown(); return;
+        }
+      }
+  };
+  recognition.onerror=e=>{
+    recActive=false;
+    if(e.error==='no-speech') return;
+    if(e.error==='not-allowed'){micDot.classList.remove('listening','triggered');micLabel.textContent='mic blocked';return;}
+    micDot.classList.remove('listening','triggered'); micLabel.textContent='mic error';
+  };
+  recognition.onend=()=>{
+    recActive=false; micDot.classList.remove('listening','triggered');
+    setTimeout(()=>{if(!recActive){try{recognition.start();}catch(_){}}},250);
+  };
+  try{recognition.start();}catch(e){micLabel.textContent='mic error';}
+}
+
+
+// ─── Video Stabilization ──────────────────────────────────────────────────────
+// Uses DeviceMotion (gyroscope) to counter-shift the video element in real time.
+// The video is pre-scaled to 110% so edge-shifting stays within the visible frame.
+const stabToggleBtn  = $('stab-toggle');
+const stabLabelEl    = $('stab-label');
+const stabBadgeEl    = $('stab-badge');
+
+let stabEnabled    = false;
+let stabX          = 0; // smoothed horizontal offset (px)
+let stabY          = 0; // smoothed vertical offset (px)
+let rawX           = 0;
+let rawY           = 0;
+const SMOOTH       = 0.92;  // EMA smoothing factor (higher = more smoothing, more lag)
+const SENSITIVITY  = 9;     // multiplier: degrees → pixels
+const MAX_SHIFT    = 52;    // maximum px shift in any direction (matches 18% crop buffer)
+
+// applyStabTransform() defined below in Horizon Lock section (unified transform)
+
+// Rolling buffer: average last 4 readings before EMA to kill high-freq noise
+const motionBuf = { x: [0,0,0,0], y: [0,0,0,0], i: 0 };
+
+function onDeviceMotion(e) {
+  if (!stabEnabled) return;
+  const rot = e.rotationRate;
+  if (!rot) return;
+
+  // rotationRate is degrees/second; multiply by ~1 frame (60fps) to get per-frame delta
+  const dx = (rot.gamma || 0) * SENSITIVITY * 0.016;
+  const dy = (rot.beta  || 0) * SENSITIVITY * 0.016;
+
+  // Push into rolling buffer
+  motionBuf.x[motionBuf.i] = dx;
+  motionBuf.y[motionBuf.i] = dy;
+  motionBuf.i = (motionBuf.i + 1) % motionBuf.x.length;
+
+  // Average the buffer (removes single-sample spikes)
+  const avgX = motionBuf.x.reduce((a,b)=>a+b,0) / motionBuf.x.length;
+  const avgY = motionBuf.y.reduce((a,b)=>a+b,0) / motionBuf.y.length;
+
+  // EMA on the averaged signal for sustained shake compensation
+  rawX = rawX * SMOOTH + avgX * (1 - SMOOTH);
+  rawY = rawY * SMOOTH + avgY * (1 - SMOOTH);
+
+  // Clamp to the crop buffer limit
+  stabX = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, -rawX));
+  stabY = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, -rawY));
+
+  applyStabTransform();
+}
+
+async function enableStab() {
+  // Reuse shared permission request (also covers DeviceOrientation for horizon lock)
+  const ok = await requestMotionPermission();
+  if (!ok) return false;
+  if (!window.DeviceMotionEvent) {
+    alert('This device does not have a motion sensor. Stabilization is not available.');
+    return false;
+  }
+  window.addEventListener('devicemotion', onDeviceMotion);
+  return true;
+}
+
+function disableStab() {
+  window.removeEventListener('devicemotion', onDeviceMotion);
+  stabX = stabY = rawX = rawY = 0;
+  applyStabTransform();
+}
+
+stabToggleBtn.addEventListener('click', async () => {
+  if (!stabEnabled) {
+    const ok = await enableStab();
+    if (!ok) return;
+    stabEnabled = true;
+    stabToggleBtn.classList.add('on');
+    stabLabelEl.textContent = 'On';
+    stabBadgeEl.classList.add('visible');
+  } else {
+    stabEnabled = false;
+    disableStab();
+    stabToggleBtn.classList.remove('on');
+    stabLabelEl.textContent = 'Off';
+    stabBadgeEl.classList.remove('visible');
+  }
+});
+
+// ─── Horizon Lock ─────────────────────────────────────────────────────────────
+// Uses DeviceOrientation (absolute tilt) to counter-rotate the video so the
+// horizon stays level even when the phone rolls left/right.
+const horizonToggleBtn = $('horizon-toggle');
+const horizonLabelEl   = $('horizon-label');
+const horizonBadgeEl   = $('horizon-badge');
+const horizonLineEl    = $('horizon-line');
+
+let horizonEnabled  = false;
+let horizonAngle    = 0;    // smoothed roll angle (degrees)
+let rawHorizon      = 0;
+const HORIZON_SMOOTH = 0.88; // EMA for horizon — slightly less than stab for responsiveness
+const MAX_ROTATE     = 15;   // cap rotation at ±15° to avoid extreme warping
+
+function applyStabTransform() {
+  // Unified transform: mirror (front cam only) + crop scale + stab translate + horizon rotate
+  const mirror = S.facingMode === 'user' ? 'scaleX(-1)' : 'scaleX(1)';
+  let t = mirror + ' scale(1.18)';
+  if (stabEnabled)   t += ' translate(' + stabX + 'px, ' + stabY + 'px)';
+  if (horizonEnabled) t += ' rotate(' + horizonAngle + 'deg)';
+  videoEl.style.transform = t;
+}
+
+function onDeviceOrientation(e) {
+  if (!horizonEnabled) return;
+  // gamma = left/right tilt (−90 to +90°). Counter-rotate to level the horizon.
+  const roll = e.gamma || 0;
+
+  // EMA smooth the raw roll
+  rawHorizon = rawHorizon * HORIZON_SMOOTH + roll * (1 - HORIZON_SMOOTH);
+
+  // Clamp
+  horizonAngle = Math.max(-MAX_ROTATE, Math.min(MAX_ROTATE, -rawHorizon));
+
+  applyStabTransform();
+}
+
+async function requestMotionPermission() {
+  // Shared permission request — covers both DeviceMotion and DeviceOrientation on iOS
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    try {
+      const perm = await DeviceMotionEvent.requestPermission();
+      if (perm !== 'granted') {
+        alert('Motion access denied. Horizon lock needs motion sensor permission on iOS.');
+        return false;
+      }
+    } catch(e) {
+      alert('Could not request motion permission: ' + e.message);
+      return false;
+    }
+  }
+  if (!window.DeviceOrientationEvent) {
+    alert('This device does not have orientation sensors. Horizon lock is not available.');
+    return false;
+  }
+  return true;
+}
+
+async function enableHorizon() {
+  const ok = await requestMotionPermission();
+  if (!ok) return false;
+  rawHorizon = 0; horizonAngle = 0;
+  window.addEventListener('deviceorientation', onDeviceOrientation);
+  return true;
+}
+
+function disableHorizon() {
+  window.removeEventListener('deviceorientation', onDeviceOrientation);
+  rawHorizon = 0; horizonAngle = 0;
+  applyStabTransform();
+}
+
+horizonToggleBtn.addEventListener('click', async () => {
+  if (!horizonEnabled) {
+    const ok = await enableHorizon();
+    if (!ok) return;
+    horizonEnabled = true;
+    horizonToggleBtn.classList.add('on');
+    horizonLabelEl.textContent = 'On';
+    horizonBadgeEl.classList.add('visible');
+    horizonLineEl.classList.add('visible');
+  } else {
+    horizonEnabled = false;
+    disableHorizon();
+    horizonToggleBtn.classList.remove('on');
+    horizonLabelEl.textContent = 'Off';
+    horizonBadgeEl.classList.remove('visible');
+    horizonLineEl.classList.remove('visible');
+  }
+});
+
+// ─── Keyboard shortcuts (macOS Safari) ───────────────────────────────────────
+document.addEventListener('keydown', e=>{
+  if(e.target.matches('button,a,input')) return;
+  if(e.code==='Space'){
+    e.preventDefault();
+    if(S.phase==='idle') startCountdown();
+    else if(S.phase==='countdown') cancelCountdown();
+    else if(S.phase==='recording') stopRecording(false);
+  }
+  if(e.code==='Escape'){
+    if(S.phase==='countdown') cancelCountdown();
+    else if(S.phase==='recording') stopRecording(false);
+  }
+});
+
+// ─── iOS: prevent overscroll bounce without blocking normal scrolling ────────
+// The page can grow taller than the viewport (controls + review panels), so we
+// must NOT blanket-preventDefault touchmove — that would freeze scrolling.
+// Pull-to-refresh / rubber-banding is already suppressed via CSS
+// (overscroll-behavior on html/body); only block a multi-touch pinch here.
+document.addEventListener('touchmove', e => {
+  if (e.touches && e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+</script>
+</body>
+</html>
