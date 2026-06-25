@@ -543,6 +543,13 @@
             <span id="horizon-label">Off</span>
           </button>
         </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">
+          <label style="margin:0">Sound trigger — clap / shout (works on iPhone)</label>
+          <button class="stab-toggle" id="sound-toggle">
+            <div class="stab-toggle-dot"></div>
+            <span id="sound-label">Off</span>
+          </button>
+        </div>
       </div>
 
       <div class="voice-hint" id="voice-hint">
@@ -1173,6 +1180,88 @@ horizonToggleBtn.addEventListener('click', async () => {
     horizonLabelEl.textContent = 'Off';
     horizonBadgeEl.classList.remove('visible');
     horizonLineEl.classList.remove('visible');
+  }
+});
+
+// ─── Sound-activated trigger (clap / shout) ──────────────────────────────────
+// Works on every platform INCLUDING iOS, where continuous speech recognition is
+// unavailable. Uses the Web Audio API to watch the mic's volume and fires a
+// capture when a loud transient (clap or shout) is detected.
+const soundToggleBtn = $('sound-toggle');
+const soundLabelEl   = $('sound-label');
+
+let soundEnabled      = false;
+let audioCtx          = null;
+let soundAnalyser     = null;
+let soundSource       = null;
+let soundRAF          = null;
+let soundCooldownUntil = 0;
+const SOUND_THRESHOLD = 0.4;    // peak amplitude (0–1) that counts as a clap/shout
+const SOUND_COOLDOWN  = 1500;   // ms to ignore after a trigger (debounce)
+
+async function enableSound() {
+  if (!S.audioStream || S.audioStream.getAudioTracks().length === 0) {
+    alert('Microphone is not available, so the sound trigger can’t run.');
+    return false;
+  }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { alert('This browser has no Web Audio support for the sound trigger.'); return false; }
+    audioCtx = audioCtx || new AC();
+    // iOS requires resume() from a user gesture — this runs inside the click handler
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+    soundSource   = audioCtx.createMediaStreamSource(S.audioStream);
+    soundAnalyser = audioCtx.createAnalyser();
+    soundAnalyser.fftSize = 1024;
+    soundSource.connect(soundAnalyser);
+
+    const buf = new Uint8Array(soundAnalyser.fftSize);
+    const loop = () => {
+      if (!soundEnabled) return;
+      soundAnalyser.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = Math.abs(buf[i] - 128) / 128;
+        if (v > peak) peak = v;
+      }
+      const now = Date.now();
+      if (peak >= SOUND_THRESHOLD && S.phase === 'idle' && now > soundCooldownUntil) {
+        soundCooldownUntil = now + SOUND_COOLDOWN;
+        // Brief visual ping on the mic dot, then capture
+        micDot.classList.add('triggered');
+        setTimeout(() => micDot.classList.remove('triggered'), 600);
+        startCountdown();
+      }
+      soundRAF = requestAnimationFrame(loop);
+    };
+    loop();
+    return true;
+  } catch (e) {
+    alert('Could not start the sound trigger: ' + e.message);
+    return false;
+  }
+}
+
+function disableSound() {
+  if (soundRAF) { cancelAnimationFrame(soundRAF); soundRAF = null; }
+  if (soundSource) { try { soundSource.disconnect(); } catch(_) {} soundSource = null; }
+}
+
+soundToggleBtn.addEventListener('click', async () => {
+  if (!soundEnabled) {
+    soundEnabled = true;            // set first so the analysis loop runs
+    const ok = await enableSound();
+    if (!ok) { soundEnabled = false; return; }
+    soundToggleBtn.classList.add('on');
+    soundLabelEl.textContent = 'On';
+    setStatus('listening for a clap / shout…', true);
+    setTimeout(() => { if (S.phase === 'idle') setStatus('ready'); }, 2200);
+  } else {
+    soundEnabled = false;
+    disableSound();
+    soundToggleBtn.classList.remove('on');
+    soundLabelEl.textContent = 'Off';
   }
 });
 
